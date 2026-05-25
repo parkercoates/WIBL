@@ -234,18 +234,26 @@ public:
                 if ((now - m_lastConnectAttempt) > m_retryDelay) {
                     if (m_verbose)
                         Serial.printf("DBG: attempting to join again since last attempt was %d ago.\n", now - m_lastConnectAttempt);
-                    if (m_connectionRetries > 0) {
-                        --m_connectionRetries;
-                        if (m_verbose)
-                            Serial.printf("DBG: attempting retry; %d remaining.\n", m_connectionRetries);
-                        if (attemptStationJoin())
-                            m_currentState = STATION_CONNECTED;
-                        else
-                            m_currentState = STATION_CONNECTING;
-                    } else {
-                        m_currentState = MOVE_TO_SAFE_MODE;
-                        if (m_verbose)
-                            Serial.print("DBG: out of retry attempts, moving back to safe mode.\n");
+
+                    auto mode = WiFiAdapter::GetWirelessMode();
+                    if (mode == WiFiAdapter::ADAPTER_STATION) {
+                        // In station mode, we have a finite number of connection attempts,
+                        // after which we give up and restart into AP mode.
+                        if (m_connectionRetries > 0) {
+                            --m_connectionRetries;
+                            if (m_verbose)
+                                Serial.printf("DBG: attempting retry; %d remaining.\n", m_connectionRetries);
+                            m_currentState = attemptStationJoin() ? STATION_CONNECTED : STATION_CONNECTING;
+                        } else {
+                           if (m_verbose)
+                                Serial.print("DBG: out of retry attempts, moving back to safe mode.\n");
+                            m_currentState = MOVE_TO_SAFE_MODE;
+                        }
+                    } else if (mode == WiFiAdapter::ADAPTER_DUAL) {
+                        // In dual mode, we never give up because the AP is already up and
+                        // running, so we can keep retrying in hopes that the station SSID
+                        // will come into range and/or come online.
+                        m_currentState = attemptStationJoin() ? STATION_CONNECTED : STATION_CONNECTING;
                     }
                 }
                 break;
@@ -253,19 +261,11 @@ public:
                 // We're out of retries for a station connection, so we have to assume
                 // that the network isn't there, or there's a problem with the password
                 // etc.
-                //
-                // If we attempted dual mode, the AP has already been setup, so we just
-                // give up on connecting to a station and just run as if in AP mode.
-                // Otherwise, we revert the config to AP mode and restart.
-                if (m_wasApStarted) {
-                    m_currentState = AP_MODE;
-                } else {
-                    WiFiAdapter::SetWirelessMode(WiFiAdapter::WirelessMode::ADAPTER_SOFTAP);
-                    setStatusString("Station-Join-Failed");
-                    if (m_verbose)
-                        Serial.print("DBG: set status to Station-Join-Failed, rebooting to AP safe mode.\n");
-                    ESP.restart();
-                }
+                WiFiAdapter::SetWirelessMode(WiFiAdapter::WirelessMode::ADAPTER_SOFTAP);
+                setStatusString("Station-Join-Failed");
+                if (m_verbose)
+                    Serial.print("DBG: set status to Station-Join-Failed, rebooting to AP safe mode.\n");
+                ESP.restart();
                 break;
             case STATION_CONNECTED:
                 // The system (finally?) connected, so we update status, and then go into
