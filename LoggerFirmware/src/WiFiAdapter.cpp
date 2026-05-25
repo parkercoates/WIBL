@@ -135,7 +135,7 @@ public:
         }
         m_lastConnectAttempt = m_lastStatusCheck = millis();
         
-        m_connectionRetries = maximumReties();
+        m_connectionRetries = maximumRetries();
         m_retryDelay = retryDelay();
         m_connectDelay = connectionDelay();
 
@@ -384,7 +384,7 @@ private:
         return status == WL_CONNECTED;
     }
 
-    int maximumReties(void)
+    int maximumRetries(void)
     {
         String val;
         logger::LoggerConfig.GetConfigString(logger::Config::ConfigParam::CONFIG_STATION_RETRIES_S, val);
